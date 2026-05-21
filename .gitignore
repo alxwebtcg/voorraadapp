@@ -1,0 +1,8 @@
+.env
+server-start.log
+node_modules/
+dist/
+data/local_cards.json
+data/image_hashes.json
+data/manual-images/
+*.zip
