@@ -78,6 +78,22 @@ function createClientId(prefix = "id") {
   return `${prefix}-${Date.now().toString(36)}-${random}`;
 }
 
+function getCardSetId(card: Card) {
+  if (card.id && card.id.includes("-")) {
+    return card.id.split("-").slice(0, -1).join("-");
+  }
+  return card.setName || card.id || "UNKNOWN";
+}
+
+function normalizeSearchText(value: string) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/lv\.?\s*x/g, "lvx")
+    .replace(/[·#()[\]{}'’"“”.,:;!?/\\_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function AnimatePresence({ children }: { children: ReactNode; mode?: string }) {
   return <>{children}</>;
 }
@@ -103,6 +119,8 @@ export default function App() {
   const photoCameraInputRef = useRef<HTMLInputElement | null>(null);
   const photoUploadInputRef = useRef<HTMLInputElement | null>(null);
   const searchRequestIdRef = useRef(0);
+  const staticCardsRef = useRef<Card[] | null>(null);
+  const staticSetsRef = useRef<CardSet[] | null>(null);
   // --- State ---
   const [activePage, setActivePage] = useState<Page>(() => getInitialPage());
   const [inventory, setInventory] = useState<InventoryItem[]>(() => {
@@ -307,6 +325,72 @@ export default function App() {
   }, []);
 
   // --- Handlers ---
+  const loadStaticCardDatabase = async () => {
+    if (staticCardsRef.current && staticSetsRef.current) {
+      return { cards: staticCardsRef.current, sets: staticSetsRef.current };
+    }
+
+    const resp = await fetch("/data/local_cards.json");
+    if (!resp.ok) throw new Error("Statische kaartdatabase niet gevonden.");
+
+    const database = await resp.json();
+    const cards = ((database.cards || []) as any[])
+      .filter(card => !isPokemonPocketCard(card))
+      .map(card => ({
+        id: card.id,
+        name: card.name,
+        number: card.number || card.localId || "",
+        image: card.image || null,
+        setName: card.setName || "",
+        releaseName: card.title || card.releaseName || "",
+        sourceUrl: card.sourceUrl || "",
+      } as Card));
+
+    const setsById = new Map<string, CardSet>();
+    for (const card of cards) {
+      const id = getCardSetId(card);
+      const name = card.setName || id;
+      const existing = setsById.get(id) || { id, name, count: 0 };
+      existing.count += 1;
+      if (name.length > existing.name.length) existing.name = name;
+      setsById.set(id, existing);
+    }
+
+    staticCardsRef.current = cards;
+    staticSetsRef.current = [...setsById.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return { cards: staticCardsRef.current, sets: staticSetsRef.current };
+  };
+
+  const searchStaticCards = async (query: string) => {
+    const { cards } = await loadStaticCardDatabase();
+    const terms = normalizeSearchText(query).split(/\s+/).filter(Boolean);
+
+    return cards.filter(card => {
+      const searchText = [
+        card.name,
+        card.releaseName,
+        card.setName,
+        card.id,
+        card.number,
+      ].filter(Boolean).map(value => normalizeSearchText(String(value))).join(" ");
+
+      return terms.every(term => searchText.includes(term));
+    });
+  };
+
+  const searchStaticSets = async (query: string) => {
+    const { sets } = await loadStaticCardDatabase();
+    const normalized = normalizeSearchText(query);
+    return sets
+      .filter(set => !normalized || normalizeSearchText(`${set.name} ${set.id}`).includes(normalized))
+      .slice(0, 100);
+  };
+
+  const openStaticSet = async (set: CardSet) => {
+    const { cards } = await loadStaticCardDatabase();
+    return cards.filter(card => getCardSetId(card) === set.id);
+  };
+
   const handleSearch = async (queryOverride?: string) => {
     const query = (queryOverride ?? searchQuery).trim();
     if (!query) return;
@@ -320,18 +404,22 @@ export default function App() {
     setStatus(`Zoeken naar "${query}"...`);
 
     try {
-      const resp = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
-      const data = await resp.json();
+      let results: Card[] = [];
+
+      try {
+        const resp = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+        if (!resp.ok) throw new Error("API search failed");
+        const data = await resp.json();
+        results = (data.results || []).filter((card: Card) => !isPokemonPocketCard(card));
+      } catch {
+        results = await searchStaticCards(query);
+      }
+
       if (searchRequestIdRef.current !== requestId) return;
 
-      if (resp.ok) {
-        const results = (data.results || []).filter((card: Card) => !isPokemonPocketCard(card));
-        setSearchResults(results);
-        setVisibleSearchCount(INITIAL_VISIBLE_RESULTS);
-        setStatus(`${results.length} resultaten gevonden.`);
-      } else {
-        setStatus(data.error || "Zoekopdracht mislukt.");
-      }
+      setSearchResults(results);
+      setVisibleSearchCount(INITIAL_VISIBLE_RESULTS);
+      setStatus(`${results.length} resultaten gevonden.`);
     } catch (err: any) {
       if (searchRequestIdRef.current !== requestId) return;
       setStatus(err?.name === "AbortError" ? "Zoeken duurde te lang. Probeer opnieuw of gebruik een specifiekere zoekterm." : "Netwerkfout bij zoeken.");
@@ -348,14 +436,19 @@ export default function App() {
     setStatus(setQuery.trim() ? `Sets zoeken voor "${setQuery}"...` : "Sets laden...");
 
     try {
-      const resp = await fetch(`/api/sets?q=${encodeURIComponent(setQuery)}`);
-      const data = await resp.json();
-      if (resp.ok) {
-        setSetResults(data.results || []);
-        setStatus(`${(data.results || []).length} sets gevonden.`);
-      } else {
-        setStatus(data.error || "Sets ophalen mislukt.");
+      let results: CardSet[] = [];
+
+      try {
+        const resp = await fetch(`/api/sets?q=${encodeURIComponent(setQuery)}`);
+        if (!resp.ok) throw new Error("API sets failed");
+        const data = await resp.json();
+        results = data.results || [];
+      } catch {
+        results = await searchStaticSets(setQuery);
       }
+
+      setSetResults(results);
+      setStatus(`${results.length} sets gevonden.`);
     } catch {
       setStatus("Netwerkfout bij sets ophalen.");
     } finally {
@@ -371,17 +464,21 @@ export default function App() {
     setStatus(`${set.name} openen...`);
 
     try {
-      const resp = await fetch(`/api/sets/${encodeURIComponent(set.id)}/cards`);
-      const data = await resp.json();
-      if (resp.ok) {
-        const results = (data.results || []).filter((card: Card) => !isPokemonPocketCard(card));
-        setSearchResults(results);
-        setVisibleSearchCount(INITIAL_VISIBLE_RESULTS);
-        setSearchQuery(set.name);
-        setStatus(`${results.length} kaarten geladen uit ${set.name}.`);
-      } else {
-        setStatus(data.error || "Set openen mislukt.");
+      let results: Card[] = [];
+
+      try {
+        const resp = await fetch(`/api/sets/${encodeURIComponent(set.id)}/cards`);
+        if (!resp.ok) throw new Error("API set failed");
+        const data = await resp.json();
+        results = (data.results || []).filter((card: Card) => !isPokemonPocketCard(card));
+      } catch {
+        results = await openStaticSet(set);
       }
+
+      setSearchResults(results);
+      setVisibleSearchCount(INITIAL_VISIBLE_RESULTS);
+      setSearchQuery(set.name);
+      setStatus(`${results.length} kaarten geladen uit ${set.name}.`);
     } catch {
       setStatus("Netwerkfout bij set openen.");
     } finally {
