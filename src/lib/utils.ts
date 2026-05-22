@@ -50,10 +50,11 @@ export function normalizeSetName(setName: string, _cardName: string) {
   return setName;
 }
 
-export function handleCardSearch(name: string, set: string) {
+export function handleCardSearch(name: string, set: string, number?: string) {
   const finalSet = normalizeSetName(set, name);
-  const query = `${name} ${finalSet} cardmarket`;
-  window.open(`https://www.google.com/search?q=${encodeURIComponent(query)}`, '_blank');
+  const setCode = finalSet.match(/\(([A-Z0-9-]+)\)\s*$/)?.[1] || finalSet;
+  const query = `${setCode} ${number || ""}`.trim();
+  window.open(`https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(query)}`, '_blank');
 }
 
 export function handleCardImageSearch(name: string, set: string, number?: string) {

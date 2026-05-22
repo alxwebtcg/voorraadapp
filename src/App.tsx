@@ -1671,7 +1671,7 @@ export default function App() {
                                                           src={item.image || (item.cardId ? `/api/card-image/${item.cardId}` : `/api/card-image/placeholder`)} 
                                                           className="w-full h-full object-contain cursor-pointer" 
                                                           onError={() => item.image && updateInventoryItem(item.key, { image: '' })}
-                                                          onDoubleClick={() => handleCardSearch(item.name, item.setName)}
+                                                          onDoubleClick={() => handleCardSearch(item.name, item.setName, item.number)}
                                                           title="Dubbelklik voor Cardmarket"
                                                         />
                                                     </div>
@@ -1847,7 +1847,7 @@ export default function App() {
                                <img 
                                  src={sale.image || (sale.cardId ? `/api/card-image/${sale.cardId}` : `/api/card-image/placeholder`)} 
                                  className="w-full h-full object-contain cursor-pointer" 
-                                 onDoubleClick={() => handleCardSearch(sale.name, sale.setName)}
+                                 onDoubleClick={() => handleCardSearch(sale.name, sale.setName || "", sale.number)}
                                  title="Dubbelklik voor Cardmarket"
                                />
                            </div>
@@ -2051,7 +2051,7 @@ function SaleHistoryItem({
                     <img
                       src={sale.image || (sale.cardId ? `/api/card-image/${sale.cardId}` : `/api/card-image/placeholder`)}
                       className="w-full h-full object-contain cursor-pointer"
-                      onDoubleClick={() => handleCardSearch(sale.name, sale.setName)}
+                      onDoubleClick={() => handleCardSearch(sale.name, sale.setName || "", sale.number)}
                       title="Dubbelklik voor Cardmarket"
                     />
                 </div>
@@ -2206,7 +2206,7 @@ function CardResult({ card, onAdd, onPurchase }: { card: Card; onAdd: (c: Card, 
               src={card.image || (card.id ? `/api/card-image/${card.id}` : `/api/card-image/placeholder`)} 
               alt={card.name} 
               className="w-full h-full object-contain p-1.5 md:p-4 group-hover:scale-105 transition-transform duration-700 ease-out cursor-pointer"
-              onDoubleClick={() => handleCardSearch(card.name, card.setName || card.releaseName)}
+              onDoubleClick={() => handleCardSearch(card.name, card.setName || card.releaseName, card.number)}
               title="Dubbelklik voor Cardmarket"
             />
         </div>
@@ -2437,7 +2437,7 @@ function PurchaseView({
                                   src={item.image || (item.id ? `/api/card-image/${item.id}` : `/api/card-image/placeholder`)}
                                   className="w-full h-full object-contain cursor-pointer"
                                   alt={item.name}
-                                  onDoubleClick={() => handleCardSearch(item.name, item.setName || item.releaseName)}
+                                  onDoubleClick={() => handleCardSearch(item.name, item.setName || item.releaseName, item.number)}
                                   title="Dubbelklik voor Cardmarket"
                                 />
                             </div>
@@ -2633,7 +2633,7 @@ function InventoryGridCard({ item, onUpdate, onSell, onTrade, onMarketValue }: {
                     alt={item.name} 
                     className="w-full h-full object-contain p-4 group-hover:scale-105 transition-transform duration-700 ease-out cursor-pointer"
                     onError={() => item.image && onUpdate(item.key, { image: '' })}
-                    onDoubleClick={() => handleCardSearch(item.name, item.setName)}
+                    onDoubleClick={() => handleCardSearch(item.name, item.setName, item.number)}
                     title="Dubbelklik voor Cardmarket"
                 />
                 <div className="absolute bottom-3 left-3 right-3 flex justify-between items-center bg-white/80 backdrop-blur-md px-3 py-2 rounded-xl border border-white/20">
@@ -2724,7 +2724,7 @@ function InventoryRow({ item, onUpdate, onSell, onTrade, onMarketValue }: {
                 alt={item.name} 
                 className="w-full h-full object-contain cursor-pointer"
                 onError={() => item.image && onUpdate(item.key, { image: '' })}
-                onDoubleClick={() => handleCardSearch(item.name, item.setName)}
+                onDoubleClick={() => handleCardSearch(item.name, item.setName, item.number)}
                 title="Dubbelklik voor Cardmarket"
               />
           </div>
@@ -2831,7 +2831,7 @@ function InventoryRow({ item, onUpdate, onSell, onTrade, onMarketValue }: {
               alt={item.name} 
               className="w-full h-full object-contain cursor-pointer"
               onError={() => item.image && onUpdate(item.key, { image: '' })}
-              onDoubleClick={() => handleCardSearch(item.name, item.setName)}
+              onDoubleClick={() => handleCardSearch(item.name, item.setName, item.number)}
               title="Dubbelklik voor Cardmarket"
             />
         </div>
@@ -2986,7 +2986,7 @@ function CashSaleView({ item, onConfirm, onCancel }: {
                           src={item.image || (item.cardId ? `/api/card-image/${item.cardId}` : `/api/card-image/placeholder`)} 
                           alt={item.name} 
                           className="w-full h-full object-contain cursor-pointer"
-                          onDoubleClick={() => handleCardSearch(item.name, item.setName)}
+                          onDoubleClick={() => handleCardSearch(item.name, item.setName, item.number)}
                           title="Dubbelklik voor Cardmarket"
                         />
                     </div>
@@ -3253,7 +3253,7 @@ function TradeSaleView({ item, onConfirm, onCancel }: {
                                                            className="w-full h-full object-contain cursor-pointer" 
                                                            onDoubleClick={(e) => {
                                                                e.stopPropagation();
-                                                               handleCardSearch(card.name, card.setName);
+                                                               handleCardSearch(card.name, card.setName, card.number);
                                                            }}
                                                            title="Dubbelklik voor Cardmarket"
                                                         />
@@ -3275,7 +3275,7 @@ function TradeSaleView({ item, onConfirm, onCancel }: {
                                                 <img 
                                                   src={c.image || `/api/card-image/${c.id}`} 
                                                   className="w-full h-full object-contain p-1 cursor-pointer"
-                                                  onDoubleClick={() => handleCardSearch(c.name, c.setName)}
+                                                  onDoubleClick={() => handleCardSearch(c.name, c.setName, c.number)}
                                                   title="Dubbelklik voor Cardmarket"
                                                 />
                                             </div>
