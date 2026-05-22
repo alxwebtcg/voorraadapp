@@ -79,6 +79,10 @@ function createClientId(prefix = "id") {
 }
 
 function getCardSetId(card: Card) {
+  if (card.setCode) {
+    return card.setCode;
+  }
+
   if (card.id && card.id.includes("-")) {
     return card.id.split("-").slice(0, -1).join("-");
   }
@@ -340,6 +344,7 @@ export default function App() {
         id: card.id,
         name: card.name,
         number: card.number || card.localId || "",
+        setCode: card.setCode || "",
         image: card.image || null,
         setName: card.setName || "",
         releaseName: card.title || card.releaseName || "",
@@ -370,6 +375,7 @@ export default function App() {
         card.name,
         card.releaseName,
         card.setName,
+        card.setCode,
         card.id,
         card.number,
       ].filter(Boolean).map(value => normalizeSearchText(String(value))).join(" ");

@@ -3,6 +3,7 @@ export interface Card {
   name: string;
   year?: string;
   type?: string;
+  setCode?: string;
   setName?: string;
   releaseName?: string;
   manufacturerName?: string;
