@@ -47,6 +47,7 @@ export interface Sale {
   inventoryLocation?: string;
   saleLocation: string;
   type: "sold" | "trade";
+  paymentMethod?: "pin" | "contant";
   quantity: number;
   amount: number;
   number?: string;

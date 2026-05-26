@@ -20,6 +20,8 @@ import {
   Pencil,
   Download, 
   Upload,
+  CreditCard,
+  Banknote,
   ChevronRight,
   TrendingUp,
   MapPin,
@@ -117,6 +119,13 @@ type PurchaseDraftItem = Card & {
   addedAt: string;
 };
 
+type TradeReceivedCard = Card & {
+  condition: string;
+  basePrice: number;
+  purchasePercent: number;
+  purchasePrice: number;
+};
+
 export default function App() {
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
@@ -170,7 +179,8 @@ export default function App() {
     amount: 0,
     location: '',
     notes: '',
-    received: [] as (Card & { condition: string })[]
+    paymentMethod: undefined as "pin" | "contant" | undefined,
+    received: [] as TradeReceivedCard[]
   });
 
   const handleTradeSale = (key: string, details?: typeof tradeDetails) => {
@@ -187,11 +197,22 @@ export default function App() {
         condition: item.condition,
         saleLocation: currentDetails.location,
         type: "trade",
+        paymentMethod: currentDetails.paymentMethod,
         quantity: 1,
         amount: currentDetails.amount,
         number: item.number,
         purchasePrice: item.purchasePrice,
         tradeReceived: currentDetails.received.map(r => r.name).join(", "),
+        receivedCards: currentDetails.received.map(card => ({
+          id: card.id,
+          name: card.name,
+          setName: card.setName,
+          number: card.number,
+          condition: card.condition,
+          basePrice: Number(card.basePrice) || 0,
+          purchasePercent: Number(card.purchasePercent) || 0,
+          purchasePrice: Number(card.purchasePrice) || 0,
+        })),
         notes: currentDetails.notes,
         image: item.image,
         soldAt: new Date().toISOString()
@@ -206,13 +227,13 @@ export default function App() {
             quantity: 1,
             condition: card.condition || 'Near Mint',
             location: currentDetails.location ? `Ruil via ${currentDetails.location}` : 'Ruil',
-            price: 0
+            price: Number(card.purchasePrice) || 0,
         });
     });
 
     setStatus("Ruil succesvol geregistreerd.");
     setActivePage('sold');
-    setTradeDetails({ amount: 0, location: '', notes: '', received: [] });
+    setTradeDetails({ amount: 0, location: '', notes: '', paymentMethod: undefined, received: [] });
   };
   // --- Effects ---
   useEffect(() => {
@@ -536,7 +557,7 @@ export default function App() {
     handleIdentify(file);
   };
 
-  const addToInventory = (card: Card, details: { quantity: number; condition: string; location: string; price: number; notes?: string }) => {
+  const addToInventory = (card: Card, details: { quantity: number; condition: string; location: string; price: number; marketValue?: number; notes?: string }) => {
     if (isPokemonPocketCard({ ...card, location: details.location })) {
       setStatus("Pokemon TCG Pocket kaarten worden overgeslagen.");
       return;
@@ -551,6 +572,7 @@ export default function App() {
           ...item,
           quantity: item.quantity + details.quantity,
           purchasePrice: details.price || item.purchasePrice,
+          marketValue: details.marketValue ?? item.marketValue,
           updatedAt: new Date().toISOString(),
           image: card.image || item.image
         } : item);
@@ -568,6 +590,7 @@ export default function App() {
         condition: details.condition,
         location: details.location,
         purchasePrice: details.price,
+        marketValue: details.marketValue,
         quantity: details.quantity,
         notes: details.notes || '',
         image: card.image,
@@ -676,7 +699,7 @@ export default function App() {
     }
   };
 
-  const handleCashSale = (key: string, details: { quantity: number; amount: number; location: string; notes: string }) => {
+  const handleCashSale = (key: string, details: { quantity: number; amount: number; location: string; notes: string; paymentMethod?: "pin" | "contant" }) => {
     const item = inventory.find(i => i.key === key);
     if (!item) return;
 
@@ -697,6 +720,7 @@ export default function App() {
       inventoryLocation: item.location,
       saleLocation: details.location,
       type: "sold",
+      paymentMethod: details.paymentMethod,
       quantity: details.quantity,
       amount: details.amount,
       number: item.number,
@@ -735,13 +759,78 @@ export default function App() {
   };
 
   const csvCell = (value: unknown) => {
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? String(value).replace(".", ",") : "0";
+    }
+
     const text = value === null || value === undefined ? "" : String(value);
     return `"${text.replace(/"/g, '""')}"`;
   };
 
   const csvNumber = (value: unknown) => {
     const number = Number(value || 0);
-    return Number.isFinite(number) ? String(number).replace(".", ",") : "0";
+    return Number.isFinite(number) ? number : 0;
+  };
+
+  const formatTradeReceivedForExport = (sale: Sale) => {
+    if (sale.type !== "trade") return "";
+    if (Array.isArray(sale.receivedCards) && sale.receivedCards.length > 0) {
+      return sale.receivedCards
+        .map(card => `${card?.name || "Onbekende kaart"} (${formatCurrency(Number(card?.purchasePrice) || 0)})`)
+        .join(", ");
+    }
+    return sale.tradeReceived || "";
+  };
+
+  const tradeReceivedPurchaseTotal = (sale: Sale) => {
+    if (sale.type !== "trade" || !Array.isArray(sale.receivedCards)) return 0;
+    return sale.receivedCards.reduce((sum, card) => sum + (Number(card?.purchasePrice) || 0), 0);
+  };
+
+  const totalSaleValue = (sale: Sale) => sale.amount + tradeReceivedPurchaseTotal(sale);
+
+  const csvDate = (value: unknown) => {
+    if (!value) return "";
+    const date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return String(value);
+    const pad = (part: number) => String(part).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+
+  const excelXmlCell = (value: unknown) => {
+    if (typeof value === "number") {
+      return `<Cell><Data ss:Type="Number">${Number.isFinite(value) ? value : 0}</Data></Cell>`;
+    }
+
+    const text = value === null || value === undefined ? "" : String(value);
+    const escaped = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+    return `<Cell><Data ss:Type="String">${escaped}</Data></Cell>`;
+  };
+
+  const excelSheetName = (name: string) => name.replace(/[\[\]:*?/\\]/g, " ").slice(0, 31);
+
+  const makeExcelWorkbook = (sheets: { name: string; rows: unknown[][] }[]) => {
+    const worksheets = sheets.map(sheet => `
+      <Worksheet ss:Name="${excelSheetName(sheet.name)}">
+        <Table>
+          ${sheet.rows.map(row => `<Row>${row.map(excelXmlCell).join("")}</Row>`).join("")}
+        </Table>
+      </Worksheet>
+    `).join("");
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook
+  xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:o="urn:schemas-microsoft-com:office:office"
+  xmlns:x="urn:schemas-microsoft-com:office:excel"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  ${worksheets}
+</Workbook>`;
   };
 
   const makeExcelCsv = (rows: unknown[][]) => {
@@ -750,7 +839,7 @@ export default function App() {
   };
 
   const inventoryCsvRows = (items = inventory) => [
-    ["Naam", "Set", "Nummer", "Staat", "Aantal", "Inkoopprijs", "Totaal inkoop", "Marktwaarde", "Locatie", "Notities", "Toegevoegd", "Bijgewerkt", "Afbeelding"],
+    ["Naam", "Set", "Nummer", "Staat", "Aantal", "Inkoopprijs", "Totaal inkoop", "Marktwaarde", "Locatie", "Datum"],
     ...items.map(item => [
       item.name,
       item.setName,
@@ -761,32 +850,129 @@ export default function App() {
       csvNumber(item.quantity * item.purchasePrice),
       item.marketValue === undefined ? "" : csvNumber(item.marketValue),
       item.location,
-      item.notes,
-      item.createdAt,
-      item.updatedAt,
-      item.image || "",
+      csvDate(item.createdAt),
     ]),
   ];
 
   const salesCsvRows = (items = sales) => [
-    ["Naam", "Set", "Nummer", "Staat", "Type", "Aantal", "Bedrag", "Inkoopprijs", "Voorraadlocatie", "Verkooplocatie", "Ruil ontvangen", "Notities", "Datum", "Afbeelding"],
+    ["Naam", "Set", "Nummer", "Staat", "Type", "Betaalmethode", "Aantal", "Verkoopbedrag", "Ruilwaarde", "Totaal verkoopwaarde", "Inkoopprijs", "Voorraadlocatie", "Verkooplocatie", "Ruil ontvangen", "Datum"],
     ...items.map(sale => [
       sale.name,
       sale.setName || "",
       sale.number || "",
       sale.condition || "",
       sale.type === "trade" ? "Ruil" : "Verkoop",
+      sale.paymentMethod === "pin" ? "Pin" : sale.paymentMethod === "contant" ? "Contant" : "",
       sale.quantity,
       csvNumber(sale.amount),
+      csvNumber(tradeReceivedPurchaseTotal(sale)),
+      csvNumber(totalSaleValue(sale)),
       csvNumber(sale.purchasePrice),
       sale.inventoryLocation || "",
       sale.saleLocation || "",
-      sale.tradeReceived || "",
-      sale.notes,
-      sale.soldAt,
-      sale.image || "",
+      formatTradeReceivedForExport(sale),
+      csvDate(sale.soldAt),
     ]),
   ];
+
+  const backupCsvRows = () => [
+    [
+      "Regeltype",
+      "Naam",
+      "Set",
+      "Nummer",
+      "Staat",
+      "Aantal",
+      "Inkoopprijs",
+      "Totaal inkoop",
+      "Marktwaarde",
+      "Voorraadlocatie",
+      "Transactietype",
+      "Betaalmethode",
+      "Verkoopbedrag",
+      "Ruilwaarde",
+      "Totaal verkoopwaarde",
+      "Verkooplocatie",
+      "Ruil ontvangen",
+      "Datum",
+    ],
+    ...inventory.map(item => [
+      "Voorraad",
+      item.name,
+      item.setName,
+      item.number,
+      item.condition,
+      item.quantity,
+      csvNumber(item.purchasePrice),
+      csvNumber(item.quantity * item.purchasePrice),
+      item.marketValue === undefined ? "" : csvNumber(item.marketValue),
+      item.location,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      csvDate(item.createdAt),
+    ]),
+    ...sales.map(sale => [
+      "Transactie",
+      sale.name,
+      sale.setName || "",
+      sale.number || "",
+      sale.condition || "",
+      sale.quantity,
+      csvNumber(sale.purchasePrice),
+      "",
+      "",
+      sale.inventoryLocation || "",
+      sale.type === "trade" ? "Ruil" : "Verkoop",
+      sale.paymentMethod === "pin" ? "Pin" : sale.paymentMethod === "contant" ? "Contant" : "",
+      csvNumber(sale.amount),
+      csvNumber(tradeReceivedPurchaseTotal(sale)),
+      csvNumber(totalSaleValue(sale)),
+      sale.saleLocation || "",
+      formatTradeReceivedForExport(sale),
+      csvDate(sale.soldAt),
+    ]),
+  ];
+
+  const revenueCsvRows = () => {
+    const totalRevenue = sales.reduce((sum, sale) => sum + totalSaleValue(sale), 0);
+    const totalSoldQuantity = sales.reduce((sum, sale) => sum + sale.quantity, 0);
+    const totalCost = sales.reduce((sum, sale) => sum + (sale.purchasePrice * sale.quantity), 0);
+    const profit = totalRevenue - totalCost;
+    const roi = totalCost > 0 ? (profit / totalCost) * 100 : 0;
+    const byDate = sales.reduce<Record<string, { quantity: number; revenue: number; cost: number }>>((map, sale) => {
+      const date = csvDate(sale.soldAt).slice(0, 10) || "Onbekend";
+      if (!map[date]) map[date] = { quantity: 0, revenue: 0, cost: 0 };
+      map[date].quantity += sale.quantity;
+      map[date].revenue += totalSaleValue(sale);
+      map[date].cost += sale.purchasePrice * sale.quantity;
+      return map;
+    }, {});
+
+    return [
+      ["Onderdeel", "Waarde"],
+      ["Totale omzet", totalRevenue],
+      ["Aantal verkocht/geruild", totalSoldQuantity],
+      ["Inkoopwaarde verkocht", totalCost],
+      ["Winst", profit],
+      ["ROI %", Number(roi.toFixed(2))],
+      [],
+      ["Datum", "Aantal", "Omzet", "Inkoopwaarde", "Winst"],
+      ...(Object.entries(byDate) as [string, { quantity: number; revenue: number; cost: number }][])
+        .sort(([a], [b]) => b.localeCompare(a))
+        .map(([date, totals]) => [
+          date,
+          totals.quantity,
+          totals.revenue,
+          totals.cost,
+          totals.revenue - totals.cost,
+        ]),
+    ];
+  };
 
   const exportInventoryCsv = () => {
     downloadTextFile(
@@ -798,21 +984,22 @@ export default function App() {
   };
 
   const exportReadableBackupCsv = () => {
-    const rows = [
-      ["ALX TCG Excel backup"],
-      ["Gemaakt op", new Date().toISOString()],
-      [],
-      ["Voorraad"],
-      ...inventoryCsvRows(),
-      [],
-      ["Transacties"],
-      ...salesCsvRows(),
-    ];
-
     downloadTextFile(
       `alx-tcg-excel-backup-${new Date().toISOString().slice(0, 10)}.csv`,
-      makeExcelCsv(rows),
+      makeExcelCsv(backupCsvRows()),
       "text/csv;charset=utf-8"
+    );
+  };
+
+  const exportBackupWorkbook = () => {
+    downloadTextFile(
+      `alx-tcg-excel-backup-${new Date().toISOString().slice(0, 10)}.xls`,
+      makeExcelWorkbook([
+        { name: "Voorraad", rows: inventoryCsvRows() },
+        { name: "Verkoop", rows: salesCsvRows() },
+        { name: "Omzet Winst", rows: revenueCsvRows() },
+      ]),
+      "application/vnd.ms-excel;charset=utf-8"
     );
   };
 
@@ -830,7 +1017,8 @@ export default function App() {
       "application/json"
     );
     exportReadableBackupCsv();
-    setStatus(`Backup gemaakt: app-herstelbestand plus Excel CSV.`);
+    exportBackupWorkbook();
+    setStatus(`Backup gemaakt: app-herstelbestand plus nette Excel bestanden.`);
   };
 
   const parseCsv = (text: string) => {
@@ -1013,6 +1201,7 @@ export default function App() {
         sale.saleLocation,
         sale.inventoryLocation,
         sale.type === "trade" ? "ruil trade" : "cash verkocht verkoop",
+        sale.paymentMethod === "pin" ? "pin" : sale.paymentMethod === "contant" ? "contant" : "",
         sale.tradeReceived,
         sale.notes,
         formatDate(sale.soldAt),
@@ -2050,6 +2239,14 @@ function SaleHistoryItem({
         });
     };
 
+    const tradeReceivedLabel = sale.type === 'trade'
+        ? (Array.isArray(sale.receivedCards) && sale.receivedCards.length > 0
+            ? sale.receivedCards
+                .map(card => `${card?.name || 'Onbekende kaart'} (${formatCurrency(Number(card?.purchasePrice) || 0)})`)
+                .join(', ')
+            : sale.tradeReceived || '')
+        : '';
+
     return (
         <article className="bg-white p-4 lg:p-6 rounded-2xl border border-zinc-200 shadow-sm transition-all">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4 lg:gap-6">
@@ -2067,7 +2264,7 @@ function SaleHistoryItem({
                             "text-[9px] font-black uppercase tracking-tighter px-1.5 py-0.5 rounded-md",
                             sale.type === 'trade' ? "bg-zinc-900 text-white" : "bg-emerald-100 text-emerald-700"
                         )}>
-                            {sale.type === 'trade' ? "Ruil" : "Cash"}
+                            {sale.type === 'trade' ? "Ruil" : sale.paymentMethod === 'pin' ? "Pin" : sale.paymentMethod === 'contant' ? "Contant" : "Verkoop"}
                         </span>
                         <h3 className="font-semibold text-zinc-900 leading-tight truncate">{sale.name}</h3>
                     </div>
@@ -2077,9 +2274,9 @@ function SaleHistoryItem({
                     </div>
                     <p className="text-xs text-zinc-400 font-medium tracking-tight">
                         {sale.condition}
-                        {sale.type === 'trade' && sale.tradeReceived && (
+                        {tradeReceivedLabel && (
                             <span className="ml-2 text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                                Ruil voor: {sale.tradeReceived}
+                                Ruil voor: {tradeReceivedLabel}
                             </span>
                         )}
                         <span className="mx-2">-</span>
@@ -2964,9 +3161,9 @@ function CashSaleView({ item, onConfirm, onCancel }: {
         location: item.location || '',
         notes: ''
     });
-    const confirmSale = () => {
+    const confirmSale = (paymentMethod: "pin" | "contant") => {
         try {
-            onConfirm(item.key, details);
+            onConfirm(item.key, { ...details, paymentMethod });
         } catch (error) {
             console.error("Sale confirmation failed", error);
             alert("Verkoop registreren mislukt. Herlaad de app en probeer opnieuw.");
@@ -3056,10 +3253,17 @@ function CashSaleView({ item, onConfirm, onCancel }: {
                 <div className="hidden md:flex gap-4 mt-12 pt-8 border-t border-zinc-50">
                     <button 
                       type="button"
-                      onClick={confirmSale}
+                      onClick={() => confirmSale("pin")}
                       className="flex-1 h-16 bg-zinc-900 text-white rounded-2xl font-semibold text-lg flex items-center justify-center gap-3 hover:bg-zinc-800 transition-all shadow-xl shadow-zinc-900/10"
                     >
-                        <Save size={20} strokeWidth={2.5} /> Registreren
+                        <CreditCard size={20} strokeWidth={2.5} /> Pin
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => confirmSale("contant")}
+                      className="flex-1 h-16 bg-emerald-600 text-white rounded-2xl font-semibold text-lg flex items-center justify-center gap-3 hover:bg-emerald-500 transition-all shadow-xl shadow-emerald-900/10"
+                    >
+                        <Banknote size={20} strokeWidth={2.5} /> Contant
                     </button>
                     <button 
                       type="button"
@@ -3075,10 +3279,17 @@ function CashSaleView({ item, onConfirm, onCancel }: {
                 <div className="bg-white/95 backdrop-blur-xl border border-zinc-200 shadow-2xl shadow-zinc-900/15 rounded-2xl p-2 flex gap-2">
                     <button
                       type="button"
-                      onClick={confirmSale}
+                      onClick={() => confirmSale("pin")}
                       className="flex-1 h-14 bg-zinc-900 text-white rounded-xl font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
                     >
-                        <Save size={18} strokeWidth={2.5} /> Registreren
+                        <CreditCard size={18} strokeWidth={2.5} /> Pin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => confirmSale("contant")}
+                      className="flex-1 h-14 bg-emerald-600 text-white rounded-xl font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+                    >
+                        <Banknote size={18} strokeWidth={2.5} /> Contant
                     </button>
                     <button
                       type="button"
@@ -3102,7 +3313,8 @@ function TradeSaleView({ item, onConfirm, onCancel }: {
         amount: 0,
         location: item.location || '',
         notes: '',
-        received: [] as (Card & { condition: string })[]
+        paymentMethod: undefined as "pin" | "contant" | undefined,
+        received: [] as TradeReceivedCard[]
     });
     
     const [tradeSearch, setTradeSearch] = useState('');
@@ -3128,15 +3340,32 @@ function TradeSaleView({ item, onConfirm, onCancel }: {
     const addReceived = (card: Card) => {
         const newCardWithCondition = {
             ...card,
-            condition: 'Near Mint' // Default for trade receipts
+            condition: 'Near Mint',
+            basePrice: 0,
+            purchasePercent: 100,
+            purchasePrice: 0,
         };
         setDetails(d => ({ ...d, received: [...d.received, newCardWithCondition] }));
         setTradeResults([]);
         setTradeSearch('');
     };
-    const confirmTrade = () => {
+
+    const updateReceived = (index: number, updates: Partial<TradeReceivedCard>) => {
+        setDetails(d => ({
+            ...d,
+            received: d.received.map((card, cardIndex) => {
+                if (cardIndex !== index) return card;
+                const next = { ...card, ...updates };
+                return {
+                    ...next,
+                    purchasePrice: ((Number(next.basePrice) || 0) * (Number(next.purchasePercent) || 0)) / 100,
+                };
+            }),
+        }));
+    };
+    const confirmTrade = (paymentMethod: "pin" | "contant") => {
         try {
-            onConfirm(item.key, details);
+            onConfirm(item.key, { ...details, paymentMethod });
         } catch (error) {
             console.error("Trade confirmation failed", error);
             alert("Ruil registreren mislukt. Herlaad de app en probeer opnieuw.");
@@ -3291,16 +3520,46 @@ function TradeSaleView({ item, onConfirm, onCancel }: {
                                                 <div className="flex items-center gap-3 mt-1">
                                                     <select 
                                                       value={c.condition}
-                                                      onChange={e => {
-                                                        const newReceived = [...details.received];
-                                                        newReceived[i].condition = e.target.value;
-                                                        setDetails(d => ({ ...d, received: newReceived }));
-                                                      }}
+                                                      onChange={e => updateReceived(i, { condition: e.target.value })}
                                                       className="text-[10px] font-bold text-zinc-400 uppercase bg-transparent outline-none cursor-pointer"
                                                     >
                                                         {CONDITIONS.map(cond => <option key={cond}>{cond}</option>)}
                                                     </select>
                                                 </div>
+                                                <div className="grid grid-cols-[1fr_88px] gap-2 mt-3">
+                                                    <label className="space-y-1">
+                                                        <span className="text-[9px] font-black text-zinc-400 uppercase tracking-widest">Prijs</span>
+                                                        <div className="relative">
+                                                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-600 font-bold text-xs">€</span>
+                                                            <input
+                                                              type="number"
+                                                              min="0"
+                                                              step="0.01"
+                                                              value={c.basePrice || ''}
+                                                              onChange={e => updateReceived(i, { basePrice: parseFloat(e.target.value) || 0 })}
+                                                              className="w-full h-10 bg-zinc-50 border border-zinc-100 rounded-xl pl-7 pr-3 text-sm font-bold text-emerald-700 outline-none focus:border-emerald-500"
+                                                            />
+                                                        </div>
+                                                    </label>
+                                                    <label className="space-y-1">
+                                                        <span className="text-[9px] font-black text-zinc-400 uppercase tracking-widest">%</span>
+                                                        <div className="relative">
+                                                            <input
+                                                              type="number"
+                                                              min="0"
+                                                              max="100"
+                                                              step="1"
+                                                              value={c.purchasePercent || ''}
+                                                              onChange={e => updateReceived(i, { purchasePercent: parseFloat(e.target.value) || 0 })}
+                                                              className="w-full h-10 bg-zinc-50 border border-zinc-100 rounded-xl px-3 pr-7 text-sm font-bold text-zinc-900 outline-none focus:border-zinc-900"
+                                                            />
+                                                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-xs">%</span>
+                                                        </div>
+                                                    </label>
+                                                </div>
+                                                <p className="mt-2 text-[10px] font-bold text-zinc-400">
+                                                    Inkoopprijs: {formatCurrency(Number(c.purchasePrice) || 0)}
+                                                </p>
                                             </div>
                                             <button 
                                                 onClick={() => setDetails(d => ({ ...d, received: d.received.filter((_, idx) => idx !== i) }))}
@@ -3325,10 +3584,17 @@ function TradeSaleView({ item, onConfirm, onCancel }: {
                 <div className="hidden md:flex gap-4 mt-12 pt-8 border-t border-zinc-50">
                     <button 
                       type="button"
-                      onClick={confirmTrade}
+                      onClick={() => confirmTrade("pin")}
+                      className="flex-1 h-16 bg-zinc-900 text-white rounded-2xl font-semibold text-lg flex items-center justify-center gap-3 hover:bg-zinc-800 transition-all shadow-xl shadow-zinc-900/10"
+                    >
+                        <CreditCard size={20} strokeWidth={2.5} /> Pin
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => confirmTrade("contant")}
                       className="flex-1 h-16 bg-emerald-600 text-white rounded-2xl font-semibold text-lg flex items-center justify-center gap-3 hover:bg-emerald-700 transition-all shadow-xl shadow-emerald-900/10"
                     >
-                        <Repeat size={20} strokeWidth={2.5} /> Ruil Voltooien
+                        <Banknote size={20} strokeWidth={2.5} /> Contant
                     </button>
                     <button 
                       type="button"
@@ -3344,10 +3610,17 @@ function TradeSaleView({ item, onConfirm, onCancel }: {
                 <div className="bg-white/95 backdrop-blur-xl border border-zinc-200 shadow-2xl shadow-zinc-900/15 rounded-2xl p-2 flex gap-2">
                     <button
                       type="button"
-                      onClick={confirmTrade}
+                      onClick={() => confirmTrade("pin")}
+                      className="flex-1 h-14 bg-zinc-900 text-white rounded-xl font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+                    >
+                        <CreditCard size={18} strokeWidth={2.5} /> Pin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => confirmTrade("contant")}
                       className="flex-1 h-14 bg-emerald-600 text-white rounded-xl font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
                     >
-                        <Repeat size={18} strokeWidth={2.5} /> Ruil Voltooien
+                        <Banknote size={18} strokeWidth={2.5} /> Contant
                     </button>
                     <button
                       type="button"
